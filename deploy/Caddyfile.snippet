@@ -1,0 +1,6 @@
+# Append to ~/reverse-proxy/Caddyfile on sidwalaub01. Caddy proxies WebSockets and sets
+# X-Forwarded-Proto automatically, so nothing else is needed.
+blackjack.sidwalalabs.uk {
+	reverse_proxy 127.0.0.1:3000
+	tls /etc/letsencrypt/live/sidwalalabs.uk/fullchain.pem /etc/letsencrypt/live/sidwalalabs.uk/privkey.pem
+}

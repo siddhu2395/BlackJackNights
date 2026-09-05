@@ -43,7 +43,12 @@ Check it with:
 curl -s http://127.0.0.1:3000/healthz
 ```
 
-### 3. Put nginx in front for the domain
+### 3. Put a reverse proxy in front for the domain
+
+**Caddy** (what sidwalaub01 runs): append `deploy/Caddyfile.snippet` to the Caddyfile and reload.
+Caddy handles WebSockets and the forwarded-proto header by itself.
+
+**nginx** alternative:
 
 ```bash
 sudo cp deploy/nginx.conf /etc/nginx/sites-available/blackjack.sidwalalabs.uk
