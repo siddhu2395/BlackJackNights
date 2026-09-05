@@ -4,6 +4,8 @@ const { Game, GameError } = require('./game');
 const { stmts, purge, HISTORY_DAYS } = require('./db');
 
 const games = new Map();
+const IDLE_HOURS = Number(process.env.IDLE_HOURS || 6);
+const IDLE_MS = IDLE_HOURS * 3600 * 1000;
 const listeners = new Set(); // called with (game) after every change
 
 function persist(game) {
@@ -31,6 +33,28 @@ function init() {
     const r = purge();
     if (r.endedRemoved || r.lobbiesRemoved) console.log('Purge:', r);
   }, 6 * 3600 * 1000).unref();
+  setInterval(sweepIdle, 60 * 1000).unref();
+  sweepIdle();
+}
+
+// Close anything nobody has touched for IDLE_HOURS.
+function sweepIdle(now = Date.now()) {
+  let n = 0;
+  for (const game of [...games.values()]) {
+    if (!game.isIdle(now, IDLE_MS)) continue;
+    game.autoClose(`idle for ${IDLE_HOURS} hours`);
+    finish(game);
+    n++;
+  }
+  if (n) console.log(`Idle sweep closed ${n} table(s).`);
+  return n;
+}
+
+// Persist or delete depending on where the game ended up, then tell clients.
+function finish(game) {
+  if (game.status === 'closed') { stmts.deleteGame.run(game.id); games.delete(game.id); }
+  else { persist(game); if (game.status === 'ended') games.delete(game.id); }
+  notify(game);
 }
 
 function create(host, settings) {
@@ -59,13 +83,11 @@ function act(gameId, user, msg) {
   const game = games.get(gameId);
   if (!game) throw new GameError('Game not found.');
   game.act(user, msg);
-  persist(game);
-  notify(game);
-  if (game.status === 'ended') games.delete(game.id);
+  finish(game);
   return game;
 }
 
 function notify(game) { for (const fn of listeners) fn(game); }
 function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
-module.exports = { init, create, get, byCode, forPlayer, openLobbies, act, onChange, persist };
+module.exports = { init, create, get, byCode, forPlayer, openLobbies, act, onChange, persist, sweepIdle, IDLE_HOURS };

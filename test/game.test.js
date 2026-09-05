@@ -164,3 +164,38 @@ test('view is safe in every phase', () => {
   g.act(A, { type: 'end' });
   assert.ok(g.view().summary);
 });
+
+test('lobby can be closed by host, or by anyone when empty', () => {
+  const g = Game.create(A, {});
+  g.act(A, { type: 'close' }); // host closes an empty lobby
+  assert.equal(g.status, 'closed');
+  const g2 = Game.create(A, {});
+  g2.act(A, { type: 'join', buyIn: 10 });
+  assert.throws(() => g2.act(B, { type: 'close' }), /Only the host/);
+  g2.act(A, { type: 'close' });
+  assert.equal(g2.status, 'closed');
+  const g3 = Game.create(A, {});
+  g3.act(B, { type: 'close' }); // nobody bought in, anyone can tidy it away
+  assert.equal(g3.status, 'closed');
+  const g4 = setup();
+  assert.throws(() => g4.act(A, { type: 'close' }), /Use End game/);
+});
+
+test('idle tables auto-close: lobbies vanish, running games end with a summary', () => {
+  const SIX_H = 6 * 3600 * 1000;
+  const lobby = Game.create(A, {});
+  assert.ok(!lobby.isIdle(lobby.lastActivityAt + SIX_H - 1, SIX_H));
+  assert.ok(lobby.isIdle(lobby.lastActivityAt + SIX_H, SIX_H));
+  lobby.autoClose('idle for 6 hours');
+  assert.equal(lobby.status, 'closed');
+
+  const g = setup();
+  g.act(B, { type: 'bet', amount: 10 });
+  const before = g.lastActivityAt;
+  g.act(C, { type: 'sitOut' });
+  assert.ok(g.lastActivityAt >= before, 'actions refresh activity');
+  g.autoClose('idle for 6 hours');
+  assert.equal(g.status, 'ended');
+  assert.equal(g.summary.endedBy, 'idle for 6 hours');
+  assert.equal(g.summary.players.reduce((t, p) => t + p.finalBalance, 0), 90, 'live bet refunded');
+});

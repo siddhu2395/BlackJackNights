@@ -46,7 +46,7 @@ router.post('/register', (req, res) => {
 router.post('/logout', (req, res) => { auth.clearSession(req, res); res.json({ ok: true }); });
 
 router.get('/me', (req, res) => {
-  res.json({ user: req.user, defaults: DEFAULT_SETTINGS, historyDays: HISTORY_DAYS });
+  res.json({ user: req.user, defaults: DEFAULT_SETTINGS, historyDays: HISTORY_DAYS, idleHours: manager.IDLE_HOURS });
 });
 
 // ----- players -----

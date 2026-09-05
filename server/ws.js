@@ -19,6 +19,12 @@ function send(ws, obj) { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(o
 function broadcast(game) {
   const room = rooms.get(game.id);
   if (!room) return;
+  if (game.status === 'closed') {
+    const payload = JSON.stringify({ type: 'closed', by: game.closedBy === 'system' ? 'system' : 'player' });
+    for (const ws of room) { if (ws.readyState === ws.OPEN) { ws.send(payload); ws.close(); } }
+    rooms.delete(game.id);
+    return;
+  }
   const view = game.view(connectedIds(game.id));
   const payload = JSON.stringify({ type: 'state', game: view });
   for (const ws of room) if (ws.readyState === ws.OPEN) ws.send(payload);

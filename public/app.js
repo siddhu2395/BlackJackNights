@@ -10,6 +10,7 @@
     user: null,
     defaults: null,
     historyDays: 30,
+    idleHours: 6,
     route: { name: 'home' },
     game: null,          // live game view from ws
     gameId: null,
@@ -170,6 +171,7 @@
       if (msg.type === 'state') { applyState(msg.game); }
       else if (msg.type === 'error') { toast(msg.message, 'error'); if (msg.fatal) go('#/'); }
       else if (msg.type === 'ended') { api('/games/' + msg.id).then(r => { applyState(r.game); }).catch(() => go('#/')); }
+      else if (msg.type === 'closed') { S.ws = null; toast(msg.by === 'system' ? `Table closed after ${S.idleHours}h of inactivity` : 'The table was closed'); go('#/'); }
     };
     ws.onclose = () => {
       if (S.ws !== ws) return;
@@ -397,6 +399,8 @@
           <ul class="rules-list">${rulesList(g.settings)}</ul>
         </div>
         ${joined ? '<button class="btn ghost block" id="leave-btn">Leave table</button>' : ''}
+        ${isHost || active.length === 0 ? `<button class="btn danger block" id="close-btn">${active.length === 0 && !isHost ? 'Close empty table' : 'Close table'}</button>` : ''}
+        <p class="center muted tiny">Tables left untouched for ${S.idleHours} hours close on their own.</p>
       </div>`;
   }
   function rulesList(s) {
@@ -421,6 +425,7 @@
     if (q('share-link')) q('share-link').onclick = () => navigator.share({ title: 'Blackjack Night', text: `Join ${g.hostName}'s blackjack table (code ${g.code})`, url: inviteLink(g) }).catch(() => {});
     $app.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { q('buyin').value = b.dataset.q; });
     if (q('join-btn')) q('join-btn').onclick = () => send({ type: 'join', buyIn: Number(q('buyin').value) });
+    if (q('close-btn')) q('close-btn').onclick = async () => { if (await confirmModal({ title: 'Close this table?', body: 'The lobby is removed for everyone. Nothing has been played, so there is nothing to settle.', okLabel: 'Close table', danger: true })) send({ type: 'close' }); };
     if (q('leave-btn')) q('leave-btn').onclick = async () => { if (await confirmModal({ title: 'Leave table?', body: 'Your buy-in is simply returned since the game has not started.', okLabel: 'Leave' })) send({ type: 'leave' }); };
     $app.querySelectorAll('[data-kick]').forEach(b => b.onclick = () => send({ type: 'kick', playerId: b.dataset.kick }));
     $app.querySelectorAll('[data-uninvite]').forEach(b => b.onclick = () => send({ type: 'uninvite', playerId: b.dataset.uninvite }));
@@ -718,7 +723,7 @@
   async function boot() {
     try {
       const r = await api('/me');
-      S.user = r.user; S.defaults = r.defaults; S.historyDays = r.historyDays;
+      S.user = r.user; S.defaults = r.defaults; S.historyDays = r.historyDays; S.idleHours = r.idleHours || 6;
     } catch { /* offline */ }
     window.addEventListener('hashchange', onRoute);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && S.route.name === 'game' && (!S.ws || S.ws.readyState > 1)) connect(S.route.id); });

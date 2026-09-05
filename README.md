@@ -4,7 +4,9 @@ Self-hosted multiplayer blackjack for a home game. Everyone opens a link on thei
 hosts a table, friends buy in, and the app deals. One of the players is the **dealer and the bank**:
 they pay every win and collect every loss, and the button rotates to the next seat every 8 rounds
 (configurable). Anyone at the table can end the game, which locks balances and shows who pays whom.
-Finished games stay in history for 30 days.
+Finished games stay in history for 30 days. The host can close a lobby that never got going (anyone can
+close one nobody bought into), and any table untouched for 6 hours closes itself: an idle lobby is
+removed, an idle running game is ended with a normal summary so nothing is lost.
 
 ## House rules (defaults, host can change per table)
 
@@ -102,7 +104,7 @@ npm run dev      # http://localhost:3000, restarts on change
 npm test         # rules engine and state machine tests
 ```
 
-Environment variables: `PORT` (3000), `HOST` (0.0.0.0), `DATA_DIR` (./data), `HISTORY_DAYS` (30).
+Environment variables: `PORT` (3000), `HOST` (0.0.0.0), `DATA_DIR` (./data), `HISTORY_DAYS` (30), `IDLE_HOURS` (6, auto-close timeout).
 
 ## Layout
 

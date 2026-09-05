@@ -58,6 +58,7 @@ function sanitizeSettings(input = {}) {
 class Game {
   constructor(state) {
     Object.assign(this, state);
+    if (!this.lastActivityAt) this.lastActivityAt = this.createdAt || Date.now();
     this.hooks = { onRound: null };
   }
 
@@ -80,6 +81,7 @@ class Game {
       round: null,
       log: [],
       createdAt: Date.now(),
+      lastActivityAt: Date.now(),
       startedAt: null,
       endedAt: null,
       endedBy: null,
@@ -487,6 +489,35 @@ class Game {
     this.say(`${p.name} ended the game.`);
   }
 
+  // Host can close a lobby any time; anyone can close a lobby nobody has bought into.
+  close(pid) {
+    if (this.status !== 'lobby') fail('Only a table that has not started can be closed. Use End game instead.');
+    if (!this.isHost(pid) && this.activePlayers().length > 0) fail('Only the host can close this table.');
+    this.status = 'closed';
+    this.phase = 'closed';
+    this.closedBy = pid;
+  }
+
+  isIdle(now, idleMs) { return this.status !== 'ended' && now - this.lastActivityAt >= idleMs; }
+
+  // Called by the idle sweeper. Lobbies vanish; running games end with a normal summary.
+  autoClose(reason) {
+    if (this.status === 'lobby') { this.status = 'closed'; this.phase = 'closed'; this.closedBy = 'system'; return; }
+    if (this.status !== 'active') return;
+    if (this.round) {
+      if (this.phase === 'betting') {
+        for (const [id, b] of Object.entries(this.round.bets)) { const q = this.player(id); if (q && b > 0) q.balance = money(q.balance + b); }
+      } else if (this.phase === 'playing') {
+        for (const h of this.round.hands) { const q = this.player(h.playerId); if (q) q.balance = money(q.balance + h.bet); }
+      }
+    }
+    this.status = 'ended'; this.phase = 'ended';
+    this.endedAt = Date.now(); this.endedBy = 'system'; this.endedByName = reason;
+    this.round = null;
+    this.summary = this.buildSummary();
+    this.say(`Table auto-closed: ${reason}.`);
+  }
+
   buildSummary() {
     const players = this.players.map(p => ({
       id: p.id, name: p.name, buyIn: p.buyIn, finalBalance: p.balance, net: money(p.balance - p.buyIn), seat: p.seat, left: !p.active,
@@ -518,7 +549,7 @@ class Game {
         dealer: dealerView(r.dealer),
         dealerNet: r.dealerNet,
       } : null,
-      shoeRemaining: this.shoe.length, log: this.log, createdAt: this.createdAt, startedAt: this.startedAt,
+      shoeRemaining: this.shoe.length, log: this.log, createdAt: this.createdAt, lastActivityAt: this.lastActivityAt, startedAt: this.startedAt,
       endedAt: this.endedAt, endedBy: this.endedBy, endedByName: this.endedByName, summary: this.summary,
     };
   }
@@ -526,7 +557,9 @@ class Game {
   // ---------- dispatcher ----------
   act(user, msg) {
     const t = msg.type;
+    this.lastActivityAt = Date.now();
     switch (t) {
+      case 'close': return this.close(user.id);
       case 'join': return this.join(user, msg.buyIn);
       case 'rebuy': return this.rebuy(user.id, msg.amount);
       case 'leave': return this.leave(user.id, false);

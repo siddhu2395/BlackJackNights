@@ -11,6 +11,7 @@ services:
       PORT: "3000"
       DATA_DIR: /data
       HISTORY_DAYS: "30"
+      IDLE_HOURS: "6"
     volumes:
       - blackjack-data:/data
 
