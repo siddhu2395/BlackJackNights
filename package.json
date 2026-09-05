@@ -1,0 +1,19 @@
+{
+  "name": "blackjack-night",
+  "version": "1.0.0",
+  "description": "Self-hosted multiplayer blackjack for a home game with a rotating dealer",
+  "main": "server/index.js",
+  "private": true,
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,18 @@
+services:
+  blackjack:
+    build: .
+    image: blackjack-night:latest
+    container_name: blackjack
+    restart: unless-stopped
+    ports:
+      # Bind to localhost only; nginx on the host proxies https://www.blackjack.sidwalalabs.uk to it.
+      - "127.0.0.1:3000:3000"
+    environment:
+      PORT: "3000"
+      DATA_DIR: /data
+      HISTORY_DAYS: "30"
+    volumes:
+      - blackjack-data:/data
+
+volumes:
+  blackjack-data:

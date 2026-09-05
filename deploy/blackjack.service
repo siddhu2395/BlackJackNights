@@ -1,0 +1,20 @@
+# Alternative to Docker: run directly with systemd.
+# sudo cp deploy/blackjack.service /etc/systemd/system/ && sudo systemctl enable --now blackjack
+[Unit]
+Description=Blackjack Night
+After=network.target
+
+[Service]
+Type=simple
+User=blackjack
+WorkingDirectory=/opt/blackjack
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=DATA_DIR=/var/lib/blackjack
+Environment=HISTORY_DAYS=30
+ExecStart=/usr/bin/node server/index.js
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
