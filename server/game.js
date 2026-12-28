@@ -616,7 +616,6 @@ function settleUp(players) {
     transfers.push({ from: from.name, to: to.name, amount: cents / 100 });
     from.cents += cents;
     to.cents -= cents;
-    return cents;
   }
 
   // An exact match can always form its own pair in an optimal settlement.
@@ -625,45 +624,57 @@ function settleUp(players) {
     if (match) pay(debtor, match);
   }
 
-  // Keep a valid plan even if a large table exhausts the search budget.
-  const pairs = transfers.length;
-  const original = balances.map(p => p.cents);
-  for (const debtor of debtors) {
-    for (const creditor of creditors) {
-      if (!debtor.cents) break;
-      if (creditor.cents) pay(debtor, creditor);
-    }
-  }
-  let best = transfers.slice();
-  transfers.length = pairs;
-  balances.forEach((p, i) => { p.cents = original[i]; });
-
-  // Each payment clears at least one balance. Try every distinct pairing
-  // because the order can determine which balances clear together.
-  let budget = 20000;
-  function search(owes, receives) {
-    if (!owes.length || !receives.length) {
-      best = transfers.slice();
-      return;
-    }
-    if (transfers.length + Math.max(owes.length, receives.length) >= best.length) return;
-    const tried = new Set();
-    for (const from of owes) {
-      for (const to of receives) {
-        const key = from.cents + '/' + to.cents;
-        if (tried.has(key)) continue;
-        tried.add(key);
-        if (--budget < 0) return;
-        const cents = pay(from, to);
-        search(owes.filter(p => p.cents), receives.filter(p => p.cents));
-        from.cents -= cents;
-        to.cents += cents;
-        transfers.pop();
+  const remaining = [...debtors, ...creditors].filter(p => p.cents);
+  for (const group of settlementGroups(remaining)) {
+    group.sort((a, b) => a.cents - b.cents);
+    const owes = group.filter(p => p.cents < 0);
+    const receives = group.filter(p => p.cents > 0).reverse();
+    let next = 0;
+    for (const debtor of owes) {
+      while (debtor.cents && next < receives.length) {
+        pay(debtor, receives[next]);
+        if (!receives[next].cents) next++;
       }
     }
   }
-  search(debtors.filter(p => p.cents), creditors.filter(p => p.cents));
-  return best;
+  return transfers;
+}
+
+// A group of n players with zero total needs at most n - 1 transfers.
+// Maximizing the number of independent groups minimizes the transfer count.
+function settlementGroups(players) {
+  if (players.length > 20) return [players]; // Bound the exponential work.
+  const size = 1 << players.length;
+  const totals = new Float64Array(size);
+  const counts = new Uint8Array(size);
+  const previous = new Uint32Array(size);
+
+  // A mask identifies a subset. Try each player as the last one added
+  // and count how often the running balance returns to zero.
+  for (let mask = 1; mask < size; mask++) {
+    const bit = mask & -mask;
+    totals[mask] = totals[mask ^ bit] + players[31 - Math.clz32(bit)].cents;
+    for (let bits = mask; bits; bits &= bits - 1) {
+      const rest = mask ^ (bits & -bits);
+      if (counts[rest] >= counts[mask]) {
+        counts[mask] = counts[rest];
+        previous[mask] = rest;
+      }
+    }
+    if (totals[mask] === 0) counts[mask]++;
+  }
+
+  const groups = [];
+  let group = [];
+  for (let mask = size - 1; mask; mask = previous[mask]) {
+    const rest = previous[mask];
+    group.push(players[31 - Math.clz32(mask ^ rest)]);
+    if (totals[rest] === 0) {
+      groups.push(group);
+      group = [];
+    }
+  }
+  return groups;
 }
 
 function fmt(n) { return Number.isInteger(n) ? String(n) : n.toFixed(2); }

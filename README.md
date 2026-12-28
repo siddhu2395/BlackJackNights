@@ -22,8 +22,8 @@ removed, an idle running game is ended with a normal summary so nothing is lost.
 | Shoe | 6 decks, reshuffled at the cut card |
 
 The dealer's stack can go negative during the game. The final summary nets everyone against their
-buy-ins and searches for the fewest transfers. For large tables, the search stops after 20,000
-candidate payments and uses the best plan found so far.
+buy-ins and matches equal debts and credits first. With up to 20 unmatched balances, it finds
+the fewest transfers. Above that limit, it pays the largest remaining credits first.
 
 ## Running it on the Ubuntu server (sidwalaub01)
 

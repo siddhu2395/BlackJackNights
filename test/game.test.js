@@ -199,14 +199,23 @@ test('settlement finds the shortest plan even when the largest balances do not m
     { from: '2', to: '3', amount: 5 },
   ]);
   const cents = [-9, -8, -6, -4, 15, 12].map((net, i) => ({ name: String(i), net: net / 100 }));
-  const payments = settleUp(cents);
-  assert.equal(payments.length, 4);
-  for (const player of cents) {
+  assertSettlement(cents, 4);
+});
+
+test('ten players settle in eight transfers across two independent groups', () => {
+  const nets = [-12, -72, -15, -32, -68, -7, -60, -61, 131, 196];
+  assertSettlement(nets.map((net, i) => ({ name: String(i), net })), 8);
+});
+
+function assertSettlement(players, count) {
+  const payments = settleUp(players);
+  assert.equal(payments.length, count);
+  for (const player of players) {
     const received = payments.filter(p => p.to === player.name).reduce((sum, p) => sum + p.amount, 0);
     const paid = payments.filter(p => p.from === player.name).reduce((sum, p) => sum + p.amount, 0);
     assert.equal(Math.round((received - paid) * 100), Math.round(player.net * 100));
   }
-});
+}
 
 test('settleUp minimises transfers', () => {
   const out = settleUp([{ name: 'a', net: 30 }, { name: 'b', net: -20 }, { name: 'c', net: -10 }]);
@@ -216,13 +225,17 @@ test('settleUp minimises transfers', () => {
 test('view is safe in every phase', () => {
   const g = setup();
   assert.equal(g.view().round.dealer.cards.length, 0);
-  g.act(B, { type: 'bet', amount: 5 }); g.act(C, { type: 'sitOut' }); g.act(A, { type: 'deal' });
-  if (g.phase === 'playing') {
-    const v = g.view();
-    assert.equal(v.round.dealer.cards[1], null, 'hole card hidden');
-    assert.equal(v.shoeRemaining, g.shoe.length);
-  }
+  g.act(B, { type: 'bet', amount: 5 });
+  g.act(C, { type: 'sitOut' });
+  rig(g, ['10H', '9C', '6D', '8H']);
+  g.act(A, { type: 'deal' });
+  const v = g.view();
+  assert.equal(v.round.dealer.cards[1], null, 'hole card hidden');
+  assert.equal(v.shoeRemaining, g.shoe.length);
   g.act(A, { type: 'end' });
+  assert.equal(g.view().round.endRequestedBy, A.id);
+  assert.equal(g.view().summary, null);
+  g.act(B, { type: 'stand' });
   assert.ok(g.view().summary);
 });
 
