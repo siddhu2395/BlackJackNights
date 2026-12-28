@@ -513,7 +513,10 @@
           <div class="seats">${seatPlayers.map(seatHtml).join('') || '<div class="empty">No players seated</div>'}</div>
           ${g.invited.length ? `<div class="center tiny muted">Invited: ${esc(g.invited.map(i => i.name).join(', '))}</div>` : ''}
         </div>
-        <div class="action-bar"><div class="inner">${actionBar(g, m)}</div></div>
+        <div class="action-bar"><div class="inner">
+          ${g.round?.endRequestedBy ? '<div class="status">Game ends after this round.</div>' : ''}
+          ${actionBar(g, m)}
+        </div></div>
         <div class="log ${S.logOpen ? 'open' : ''}" id="log">
           <div class="row between" style="margin-bottom:10px"><b>Activity</b><button class="btn sm ghost" id="log-close">Close</button></div>
           <div class="entries">${[...g.log].reverse().map(e => `<div class="entry">${esc(e.text)}<time>${fmtTime(e.t)}</time></div>`).join('')}</div>
@@ -641,7 +644,7 @@
         on('m-link', () => { closeModal(); copyLink(g); });
         on('m-rules', () => openModal(`<h2>Table rules</h2><ul class="rules-list" style="margin-top:10px">${rulesList(g.settings)}</ul><button class="btn block" style="margin-top:14px" onclick="document.getElementById('modal-root').innerHTML=''">Close</button>`));
         on('m-leave', async () => { closeModal(); if (await confirmModal({ title: 'Cash out?', body: `You'll leave the table with <b>${money(m.balance)}</b>. Your result stays in the game summary.`, okLabel: 'Cash out' })) send({ type: 'leave' }); });
-        on('m-end', async () => { closeModal(); if (await confirmModal({ title: 'End the game for everyone?', body: 'This settles all balances and shows the payouts. Anyone at the table can do this, so make sure the group agrees.', okLabel: 'End game', danger: true })) send({ type: 'end' }); });
+        on('m-end', async () => { closeModal(); if (await confirmModal({ title: 'End the game for everyone?', body: 'If cards are out, everyone finishes the round first. Otherwise, the game ends immediately. The summary shows who pays whom.', okLabel: 'End game', danger: true })) send({ type: 'end' }); });
       },
     });
   }

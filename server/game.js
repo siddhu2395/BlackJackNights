@@ -166,7 +166,11 @@ class Game {
       if (this.phase === 'playing') this.advanceTurn();
       return;
     }
-    if (this.phase === 'betting' && this.round && this.round.bets[pid] > 0) {
+    const dealerLeaving = this.phase === 'betting' && this.isDealer(pid);
+    if (dealerLeaving) {
+      this.refundBets();
+      this.say('Dealer left before the deal. All bets were refunded.');
+    } else if (this.phase === 'betting' && this.round.bets[pid] > 0) {
       p.balance = money(p.balance + this.round.bets[pid]);
       delete this.round.bets[pid];
     }
@@ -176,8 +180,9 @@ class Game {
         this.phase = 'waiting';
         this.round = null;
         this.say('Waiting for at least two players.');
-      } else if (this.phase === 'betting') {
-        this.round.bets = this.round.bets || {};
+      } else if (dealerLeaving) {
+        this.round.dealerId = this.dealerId;
+        this.round.startedAt = Date.now();
       }
     }
   }
@@ -243,7 +248,10 @@ class Game {
     const next = active.find(p => p.seat > seat) || active[0];
     this.dealerId = next.id;
     this.dealerRounds = 0;
-    this.dealerHistory.push({ id: next.id, name: next.name, fromRound: this.roundNo + 1 });
+    const fromRound = this.phase === 'betting' ? this.roundNo : this.roundNo + 1;
+    const history = this.dealerHistory;
+    if (history.at(-1)?.fromRound === fromRound) history.pop();
+    history.push({ id: next.id, name: next.name, fromRound });
     this.say(`Dealer button passes to ${next.name}.`);
   }
 
@@ -272,6 +280,14 @@ class Game {
       settledAt: null,
       dealerNet: 0,
     };
+  }
+
+  refundBets() {
+    for (const [id, bet] of Object.entries(this.round.bets)) {
+      const player = this.player(id);
+      if (player && bet > 0) player.balance = money(player.balance + bet);
+    }
+    this.round.bets = {};
   }
 
   bet(pid, amount) {
@@ -457,6 +473,7 @@ class Game {
       });
     }
     for (const p of this.players.filter(x => x.active && x.pendingLeave)) this.removePlayer(p, false);
+    if (r.endRequestedBy) return this.end(r.endRequestedBy);
     if (this.activePlayers().length < 2) { this.phase = 'waiting'; this.round = null; this.say('Waiting for at least two players.'); }
   }
 
@@ -470,15 +487,14 @@ class Game {
     if (this.status === 'ended') fail('Game already ended.');
     const p = this.player(pid);
     if (!p) fail('Only players in this game can end it.');
-    // Return any money still on the table.
-    if (this.round && this.status === 'active') {
-      if (this.phase === 'betting') {
-        for (const [id, b] of Object.entries(this.round.bets)) { const q = this.player(id); if (q && b > 0) q.balance = money(q.balance + b); }
-      } else if (this.phase === 'playing') {
-        for (const h of this.round.hands) { const q = this.player(h.playerId); if (q) q.balance = money(q.balance + h.bet); }
-        this.say('Unfinished hands were refunded.');
+    if (this.phase === 'playing') {
+      if (!this.round.endRequestedBy) {
+        this.round.endRequestedBy = pid;
+        this.say(`${p.name} requested an end after this round.`);
       }
+      return;
     }
+    if (this.phase === 'betting') this.refundBets();
     this.status = 'ended';
     this.phase = 'ended';
     this.endedAt = Date.now();
@@ -504,12 +520,12 @@ class Game {
   autoClose(reason) {
     if (this.status === 'lobby') { this.status = 'closed'; this.phase = 'closed'; this.closedBy = 'system'; return; }
     if (this.status !== 'active') return;
-    if (this.round) {
-      if (this.phase === 'betting') {
-        for (const [id, b] of Object.entries(this.round.bets)) { const q = this.player(id); if (q && b > 0) q.balance = money(q.balance + b); }
-      } else if (this.phase === 'playing') {
-        for (const h of this.round.hands) { const q = this.player(h.playerId); if (q) q.balance = money(q.balance + h.bet); }
-      }
+    if (this.phase === 'betting') this.refundBets();
+    if (this.phase === 'playing') {
+      // An idle table cannot wait for the remaining players to act.
+      for (const hand of this.round.hands) hand.done = true;
+      this.dealerPlay();
+      if (this.status === 'ended') return;
     }
     this.status = 'ended'; this.phase = 'ended';
     this.endedAt = Date.now(); this.endedBy = 'system'; this.endedByName = reason;
@@ -544,7 +560,7 @@ class Game {
       })),
       invited: this.invited,
       round: r ? {
-        no: r.no, dealerId: r.dealerId, bets: r.bets, turn: r.turn,
+        no: r.no, dealerId: r.dealerId, bets: r.bets, turn: r.turn, endRequestedBy: r.endRequestedBy || null,
         hands: r.hands.map(h => ({ ...h, value: E.handValue(h.cards), natural: E.isNatural(h.cards, h.fromSplit), canSplit: E.canSplit(h.cards) })),
         dealer: dealerView(r.dealer),
         dealerNet: r.dealerNet,
@@ -590,19 +606,64 @@ function dealerView(d) {
 
 // Greedy debt settlement: fewest transfers so losers pay winners directly.
 function settleUp(players) {
-  const debtors = players.filter(p => p.net < 0).map(p => ({ name: p.name, amt: -p.net })).sort((a, b) => b.amt - a.amt);
-  const creditors = players.filter(p => p.net > 0).map(p => ({ name: p.name, amt: p.net })).sort((a, b) => b.amt - a.amt);
-  const out = [];
-  let i = 0, j = 0;
-  while (i < debtors.length && j < creditors.length) {
-    const amt = money(Math.min(debtors[i].amt, creditors[j].amt));
-    if (amt > 0) out.push({ from: debtors[i].name, to: creditors[j].name, amount: amt });
-    debtors[i].amt = money(debtors[i].amt - amt);
-    creditors[j].amt = money(creditors[j].amt - amt);
-    if (debtors[i].amt <= 0.004) i++;
-    if (creditors[j].amt <= 0.004) j++;
+  const balances = players.map(p => ({ name: p.name, cents: Math.round(p.net * 100) }));
+  const debtors = balances.filter(p => p.cents < 0).sort((a, b) => a.cents - b.cents);
+  const creditors = balances.filter(p => p.cents > 0).sort((a, b) => b.cents - a.cents);
+  const transfers = [];
+
+  function pay(from, to) {
+    const cents = Math.min(-from.cents, to.cents);
+    transfers.push({ from: from.name, to: to.name, amount: cents / 100 });
+    from.cents += cents;
+    to.cents -= cents;
+    return cents;
   }
-  return out;
+
+  // An exact match can always form its own pair in an optimal settlement.
+  for (const debtor of debtors) {
+    const match = creditors.find(c => c.cents === -debtor.cents);
+    if (match) pay(debtor, match);
+  }
+
+  // Keep a valid plan even if a large table exhausts the search budget.
+  const pairs = transfers.length;
+  const original = balances.map(p => p.cents);
+  for (const debtor of debtors) {
+    for (const creditor of creditors) {
+      if (!debtor.cents) break;
+      if (creditor.cents) pay(debtor, creditor);
+    }
+  }
+  let best = transfers.slice();
+  transfers.length = pairs;
+  balances.forEach((p, i) => { p.cents = original[i]; });
+
+  // Each payment clears at least one balance. Try every distinct pairing
+  // because the order can determine which balances clear together.
+  let budget = 20000;
+  function search(owes, receives) {
+    if (!owes.length || !receives.length) {
+      best = transfers.slice();
+      return;
+    }
+    if (transfers.length + Math.max(owes.length, receives.length) >= best.length) return;
+    const tried = new Set();
+    for (const from of owes) {
+      for (const to of receives) {
+        const key = from.cents + '/' + to.cents;
+        if (tried.has(key)) continue;
+        tried.add(key);
+        if (--budget < 0) return;
+        const cents = pay(from, to);
+        search(owes.filter(p => p.cents), receives.filter(p => p.cents));
+        from.cents -= cents;
+        to.cents += cents;
+        transfers.pop();
+      }
+    }
+  }
+  search(debtors.filter(p => p.cents), creditors.filter(p => p.cents));
+  return best;
 }
 
 function fmt(n) { return Number.isInteger(n) ? String(n) : n.toFixed(2); }
