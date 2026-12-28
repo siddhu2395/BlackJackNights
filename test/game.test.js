@@ -136,16 +136,86 @@ test('anyone at the table can end; summary nets to zero and settles up', () => {
   assert.deepEqual(s.settlement, [{ from: 'Maya', to: 'Ravi', amount: 10 }]);
 });
 
-test('ending mid-hand refunds live bets', () => {
+test('dealer departure refunds the last player before waiting', () => {
   const g = setup();
-  g.act(B, { type: 'bet', amount: 10 });
-  g.act(C, { type: 'sitOut' });
-  g.act(A, { type: 'deal' });
-  if (g.phase === 'playing') g.act(B, { type: 'end' });
-  else g.act(B, { type: 'end' });
-  const total = g.summary.players.reduce((t, p) => t + p.finalBalance, 0);
-  assert.equal(total, 90);
+  g.act(C, { type: 'leave' });
+  g.act(B, { type: 'bet', amount: 5 });
+  g.act(A, { type: 'leave' });
+  assert.equal(g.phase, 'waiting');
+  assert.equal(g.player(B.id).balance, 20);
+  g.act(B, { type: 'end' });
+  assert.ok(g.summary.players.every(p => p.net === 0));
 });
+
+test('dealer departure resets betting and the replacement dealer settles the round', () => {
+  const g = setup();
+  for (const player of [B, C]) g.act(player, { type: 'bet', amount: 5 });
+  g.act(A, { type: 'leave' });
+  assert.equal(g.dealerId, B.id);
+  assert.equal(g.round.dealerId, B.id);
+  assert.deepEqual(g.round.bets, {});
+  assert.equal(g.player(B.id).balance, 20);
+  assert.equal(g.player(C.id).balance, 20);
+  g.act(C, { type: 'bet', amount: 5 });
+  rig(g, ['5C', '9C', '6C', '8H']);
+  g.act(B, { type: 'deal' });
+  g.act(C, { type: 'stand' });
+  assert.deepEqual(g.players.map(p => p.balance), [50, 25, 15]);
+});
+
+function gameWithBust() {
+  const g = setup();
+  for (const player of [B, C]) g.act(player, { type: 'bet', amount: 5 });
+  rig(g, ['10H', '5C', '9C', '9D', '6C', '8H', '7H']);
+  g.act(A, { type: 'deal' });
+  g.act(B, { type: 'hit' });
+  return g;
+}
+
+test('end request survives restart and settles a bust and the remaining hand', () => {
+  const g = gameWithBust();
+  g.act(B, { type: 'end' });
+  assert.equal(g.phase, 'playing');
+  assert.equal(g.view().round.endRequestedBy, B.id);
+  const restored = Game.fromJSON(JSON.stringify(g));
+  restored.act(C, { type: 'stand' });
+  assert.equal(restored.status, 'ended');
+  assert.equal(restored.summary.endedBy, B.name);
+  assert.deepEqual(restored.players.map(p => p.balance), [60, 15, 15]);
+});
+
+test('idle closure stands live hands and settles the bust', () => {
+  const g = gameWithBust();
+  g.autoClose('idle');
+  assert.equal(g.status, 'ended');
+  assert.deepEqual(g.players.map(p => p.balance), [60, 15, 15]);
+});
+
+test('settlement finds the shortest plan even when the largest balances do not match', () => {
+  const players = [-8, -7, -5, 12, 8].map((net, i) => ({ name: String(i), net }));
+  assert.deepEqual(settleUp(players), [
+    { from: '0', to: '4', amount: 8 },
+    { from: '1', to: '3', amount: 7 },
+    { from: '2', to: '3', amount: 5 },
+  ]);
+  const cents = [-9, -8, -6, -4, 15, 12].map((net, i) => ({ name: String(i), net: net / 100 }));
+  assertSettlement(cents, 4);
+});
+
+test('ten players settle in eight transfers across two independent groups', () => {
+  const nets = [-12, -72, -15, -32, -68, -7, -60, -61, 131, 196];
+  assertSettlement(nets.map((net, i) => ({ name: String(i), net })), 8);
+});
+
+function assertSettlement(players, count) {
+  const payments = settleUp(players);
+  assert.equal(payments.length, count);
+  for (const player of players) {
+    const received = payments.filter(p => p.to === player.name).reduce((sum, p) => sum + p.amount, 0);
+    const paid = payments.filter(p => p.from === player.name).reduce((sum, p) => sum + p.amount, 0);
+    assert.equal(Math.round((received - paid) * 100), Math.round(player.net * 100));
+  }
+}
 
 test('settleUp minimises transfers', () => {
   const out = settleUp([{ name: 'a', net: 30 }, { name: 'b', net: -20 }, { name: 'c', net: -10 }]);
@@ -155,13 +225,17 @@ test('settleUp minimises transfers', () => {
 test('view is safe in every phase', () => {
   const g = setup();
   assert.equal(g.view().round.dealer.cards.length, 0);
-  g.act(B, { type: 'bet', amount: 5 }); g.act(C, { type: 'sitOut' }); g.act(A, { type: 'deal' });
-  if (g.phase === 'playing') {
-    const v = g.view();
-    assert.equal(v.round.dealer.cards[1], null, 'hole card hidden');
-    assert.equal(v.shoeRemaining, g.shoe.length);
-  }
+  g.act(B, { type: 'bet', amount: 5 });
+  g.act(C, { type: 'sitOut' });
+  rig(g, ['10H', '9C', '6D', '8H']);
+  g.act(A, { type: 'deal' });
+  const v = g.view();
+  assert.equal(v.round.dealer.cards[1], null, 'hole card hidden');
+  assert.equal(v.shoeRemaining, g.shoe.length);
   g.act(A, { type: 'end' });
+  assert.equal(g.view().round.endRequestedBy, A.id);
+  assert.equal(g.view().summary, null);
+  g.act(B, { type: 'stand' });
   assert.ok(g.view().summary);
 });
 

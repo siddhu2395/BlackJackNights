@@ -22,7 +22,8 @@ removed, an idle running game is ended with a normal summary so nothing is lost.
 | Shoe | 6 decks, reshuffled at the cut card |
 
 The dealer's stack can go negative during the game. The final summary nets everyone against their
-buy-ins and lists the fewest transfers that settle up.
+buy-ins and matches equal debts and credits first. With up to 20 unmatched balances, it finds
+the fewest transfers. Above that limit, it pays the largest remaining credits first.
 
 ## Running it on the Ubuntu server (sidwalaub01)
 
@@ -92,8 +93,10 @@ sudo cp deploy/blackjack.service /etc/systemd/system/ && sudo systemctl enable -
 3. Players buy in (minimum $5). Host taps **Start game**. Seat 1 deals first.
 4. Each round: players bet, the dealer taps **Deal**, players hit/stand/double/split on their phones,
    the dealer's hand plays itself (stands on 17), balances update, dealer taps **Next round**.
+   If the dealer leaves before the deal, all bets are refunded and the next dealer takes over.
 5. Anyone can **Rebuy** between rounds or **Cash out** to leave. Latecomers join with the code mid-game.
-6. Anyone taps **End game** from the menu. The summary shows buy-ins, cash-outs, nets, and who pays whom.
+6. Anyone can tap **End game**. Players finish any dealt round first. If the table goes idle,
+   remaining hands stand. The summary shows buy-ins, cash-outs, nets, and who pays whom.
 7. **Past games** on the home screen lists every finished game from the last 30 days with round-by-round detail.
 
 ## Development
